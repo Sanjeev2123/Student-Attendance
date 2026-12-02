@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student Attendance Management</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;margin:0;background:#f3f5f9;color:#222}
+header{background:#1f4e79;color:#fff;padding:16px;text-align:center}
+main{max-width:900px;margin:auto;padding:12px}
+section{background:#fff;border-radius:8px;padding:14px;margin-bottom:14px;box-shadow:0 1px 4px #0002}
+h2{margin:0 0 10px;font-size:18px;color:#1f4e79}
+input{padding:8px;margin:3px;border:1px solid #bbb;border-radius:5px}
+button{padding:8px 12px;margin:3px;border:0;border-radius:5px;background:#1f4e79;color:#fff;cursor:pointer}
+button.p{background:#2e8b57}button.a{background:#c0392b}button.x{background:#777}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{border:1px solid #ddd;padding:7px;text-align:left}
+th{background:#e8eef6}
+.low{color:#c0392b;font-weight:bold}.ok{color:#2e8b57;font-weight:bold}
+.wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<header><h1>Student Attendance Management</h1></header>
+<main>
+<section>
+  <h2>1. Add Student</h2>
+  <input id="reg" placeholder="Register No.">
+  <input id="name" placeholder="Student Name">
+  <button onclick="addStudent()">Add</button>
+</section>
+
+<section>
+  <h2>2. Mark Attendance</h2>
+  Date: <input type="date" id="date" onchange="render()">
+  <div class="wrap"><table id="markTbl"></table></div>
+</section>
+
+<section>
+  <h2>3. Attendance Records</h2>
+  <div class="wrap"><table id="recTbl"></table></div>
+</section>
+
+<section>
+  <h2>4. Attendance Report</h2>
+  <button onclick="report()">Generate Report</button>
+  <button class="x" onclick="window.print()">Print</button>
+  <div id="rep"></div>
+</section>
+</main>
+
+<script>
+var D = JSON.parse(localStorage.getItem('att') || '{"students":[],"att":{}}');
+var $ = function(id){ return document.getElementById(id); };
+$('date').value = new Date().toISOString().slice(0,10);
+
+function save(){ localStorage.setItem('att', JSON.stringify(D)); }
+function esc(s){ return String(s).replace(/[&<>"']/g, function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+function addStudent(){
+  var reg = $('reg').value.trim(), name = $('name').value.trim();
+  if(!reg || !name){ alert('Enter both register number and name'); return; }
+  if(D.students.some(function(s){ return s.reg === reg; })){ alert('Register number already exists'); return; }
+  D.students.push({reg: reg, name: name});
+  $('reg').value = ''; $('name').value = '';
+  save(); render();
+}
+
+function removeStudent(reg){
+  if(!confirm('Remove this student and their records?')) return;
+  D.students = D.students.filter(function(s){ return s.reg !== reg; });
+  for(var d in D.att) delete D.att[d][reg];
+  save(); render();
+}
+
+function mark(reg, status){
+  var d = $('date').value;
+  if(!d){ alert('Select a date'); return; }
+  D.att[d] = D.att[d] || {};
+  D.att[d][reg] = status;
+  save(); render();
+}
+
+function stats(reg){
+  var p = 0, t = 0;
+  for(var d in D.att){
+    var v = D.att[d][reg];
+    if(v){ t++; if(v === 'P') p++; }
+  }
+  return {p: p, a: t - p, t: t, pct: t ? (p / t * 100) : 0};
+}
+
+function render(){
+  var d = $('date').value, day = D.att[d] || {}, h = '';
+  h = '<tr><th>Reg No</th><th>Name</th><th>Status</th><th>Mark</th></tr>';
+  if(!D.students.length) h += '<tr><td colspan="4">No students added yet.</td></tr>';
+  D.students.forEach(function(s){
+    var st = day[s.reg] === 'P' ? 'Present' : day[s.reg] === 'A' ? 'Absent' : '-';
+    h += '<tr><td>' + esc(s.reg) + '</td><td>' + esc(s.name) + '</td><td>' + st + '</td><td>' +
+      '<button class="p" onclick="mark(\'' + esc(s.reg) + '\',\'P\')">Present</button>' +
+      '<button class="a" onclick="mark(\'' + esc(s.reg) + '\',\'A\')">Absent</button>' +
+      '<button class="x" onclick="removeStudent(\'' + esc(s.reg) + '\')">Delete</button></td></tr>';
+  });
+  $('markTbl').innerHTML = h;
+
+  h = '<tr><th>Reg No</th><th>Name</th><th>Days</th><th>Present</th><th>Absent</th><th>%</th></tr>';
+  D.students.forEach(function(s){
+    var x = stats(s.reg);
+    h += '<tr><td>' + esc(s.reg) + '</td><td>' + esc(s.name) + '</td><td>' + x.t + '</td><td>' +
+      x.p + '</td><td>' + x.a + '</td><td class="' + (x.pct < 75 ? 'low' : 'ok') + '">' +
+      x.pct.toFixed(1) + '%</td></tr>';
+  });
+  $('recTbl').innerHTML = h;
+}
+
+function report(){
+  var n = D.students.length, days = Object.keys(D.att).length, sum = 0, low = [];
+  D.students.forEach(function(s){
+    var x = stats(s.reg); sum += x.pct;
+    if(x.t && x.pct < 75) low.push(esc(s.name) + ' (' + x.pct.toFixed(1) + '%)');
+  });
+  $('rep').innerHTML = '<p><b>Total students:</b> ' + n + '<br><b>Days recorded:</b> ' + days +
+    '<br><b>Class average:</b> ' + (n ? (sum / n).toFixed(1) : 0) + '%<br>' +
+    '<b>Below 75% (shortage):</b> ' + (low.length ? low.join(', ') : 'None') + '</p>';
+}
+
+render();
+</script>
+</body>
+</html>
